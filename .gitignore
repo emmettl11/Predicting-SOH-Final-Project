@@ -1,0 +1,17 @@
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.env
+.env.*
+datasets/NASA/
+datasets/MIT/
+datasets/CALCE/
+datasets/XJTU/
+*.mat
+*.zip
+*.aux
+*.log
+*.out
+*.synctex.gz
