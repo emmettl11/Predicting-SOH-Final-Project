@@ -1,0 +1,14 @@
+cff-version: 1.2.0
+message: "If you use this research project, please cite it as follows."
+title: "Early-Life Lithium-Ion Battery State of Health Prediction Using a 1D-CNN"
+type: software
+authors:
+  - given-names: Valerie
+    family-names: Karana
+    affiliation: University of Detroit Mercy
+  - given-names: Emmett
+    family-names: Larrison
+    affiliation: University of Detroit Mercy
+repository-code: "https://github.com/emmettl11/Predicting-SOH-Final-Project"
+version: "1.0"
+date-released: 2026-12-17

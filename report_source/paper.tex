@@ -1,0 +1,191 @@
+\documentclass[conference]{IEEEtran}
+\usepackage{amsmath,amssymb,graphicx,booktabs,url}
+\usepackage[hidelinks]{hyperref}
+\title{Early-Life Lithium-Ion Battery State of Health Prediction Using a 1D-CNN}
+\author{\IEEEauthorblockN{Valerie Karana and Emmett Larrison}\IEEEauthorblockA{Department of Electrical and Computer Engineering\\University of Detroit Mercy, Detroit, Michigan\\ELEE 5750 -- Deep Learning, Fall 2026}}
+\begin{document}
+\maketitle
+\begin{abstract}
+Accurate forecasting of lithium-ion battery state of health (SOH) from limited cycling history can support maintenance and battery management decisions. This work investigates a compact one-dimensional convolutional neural network (1D-CNN) that predicts a future change in SOH using five cycle-level features. Four history lengths (25, 50, 75, and 100 cycles) and forecast horizons of 10, 50, 75, and 100 cycles are examined using 74 battery records from NASA, MIT/Stanford, CALCE, and Xi'an Jiaotong University (XJTU). The final 1,857-parameter model is trained on NASA and MIT data with balanced loss weighting and evaluated against persistence. Using the first 25 cycles to forecast cycle 35, 30 of 31 test batteries meet a five-percentage-point error tolerance, compared with 31 of 31 for persistence. On XJTU, early-life mean absolute error decreases from 0.569 to 0.124 percentage points relative to persistence. For held-out MIT rolling forecasts 100 cycles ahead, the corresponding reduction is 65.7\%. However, persistence frequently outperforms the CNN on external data, particularly CALCE. The results establish the feasibility of compact residual forecasting under selected conditions, while highlighting the importance of domain diversity, feature selection, and strong baseline comparisons.
+\end{abstract}
+\begin{IEEEkeywords}
+Lithium-ion batteries, state of health, convolutional neural network, residual learning, time-series forecasting, generalization.
+\end{IEEEkeywords}
+\section{Introduction}
+Lithium-ion batteries experience capacity loss through repeated operation. Forecasting their future state of health (SOH) can help identify degradation before it becomes significant. The challenge is to produce useful forecasts from a limited history while accounting for differences in battery operating conditions and aging behavior. This study defines SOH relative to the initial measured discharge capacity and addresses prediction at a future cycle, rather than estimation of the current state or prediction of the entire remaining useful life.
+
+Recent approaches include gated recurrent neural networks \cite{gru}, pre-layer-normalized Transformers \cite{transformer}, and stacked long short-term memory (LSTM) networks with transfer learning and Bayesian optimization \cite{wei}. Severson et al. demonstrated the value of early-cycle measurements for battery cycle-life prediction \cite{severson}. Wang et al. investigated physics-informed models for battery degradation and SOH estimation \cite{wang}. These studies motivate the use of historical cycling measurements, but their objectives and evaluation protocols are not identical to the forecasting task considered here.
+
+Our contribution is an evaluation of a lightweight multichannel residual CNN across different history lengths and forecast horizons, without target-battery fine-tuning. The primary question is whether the first 25--100 cycles contain sufficient information to forecast SOH within five percentage points (pp). We also investigate whether learned forecasts improve upon persistence on held-out batteries and on external datasets. The shortest evaluated history is 25 cycles; this study does not establish the minimum possible history length.
+
+\section{Methodology}
+\subsection{Cycle-level representation and preprocessing}
+Let $Q_{b,t}$ denote the measured discharge capacity of battery $b$ at cycle $t$. The SOH fraction is
+\begin{equation}
+s_{b,t}=Q_{b,t}/Q_{b,1}.
+\end{equation}
+SOH is expressed as $100s_{b,t}$ when reporting percentages. For every retained discharge cycle, the input contains SOH, average measured discharge voltage, average discharge current, average discharge temperature, and cycle number. Aggregating each discharge into cycle-level features provides a common representation despite differing raw sampling frequencies and discharge durations. No common time-domain resampling was required. This simplification discards within-discharge waveform information.
+
+For each electrical or thermal feature $x$ with initial value $x_{b,1}$, relative normalization is performed as
+\begin{equation}
+ r_{b,t}=\frac{x_{b,t}-x_{b,1}}{\max(|x_{b,1}|,10^{-6})}.
+\end{equation}
+Cycle number is divided by 100. Each resulting feature is standardized using training-only statistics:
+\begin{equation}
+ z_{b,t,j}=\frac{r_{b,t,j}-\mu_j}{\sigma_j}.
+\end{equation}
+Here $r$ denotes the full transformed feature vector, including SOH and scaled cycle number. Statistics are weighted across training windows and their time positions and reused for validation and testing; standard deviations are floored at $10^{-6}$. The saved checkpoint contains these normalization statistics. Invalid or inconsistent records are removed during source-specific preprocessing. No data augmentation is used in the supplied final scripts.
+
+\subsection{Forecasting task}
+For window length $W$ and horizon $H$, the model observes $X_{b,t}\in\mathbb{R}^{5\times W}$, representing cycles $t-W+1$ through $t$. The target is $s_{b,t+H}$. A 25-cycle window ending at cycle 25 with $H=10$ therefore forecasts cycle 35. In rolling evaluation, the window advances one cycle at a time. Early-life evaluation uses only the first $W$ cycles and makes one forecast per eligible battery. Windows with discontinuous cycle records are excluded where required by the evaluation procedure.
+
+\subsection{Network architecture}
+The final CNN uses two one-dimensional convolutional layers, each with kernel length three, stride one, and padding one. The convolution operates along the cycle axis while combining all input channels. For an output channel $m$,
+\begin{equation}
+ a_{m,t}=\max\left(0,b_m+\sum_{c=1}^{C}\sum_{k=-1}^{1}w_{m,c,k}z_{c,t+k}\right).
+\end{equation}
+Zero padding maintains the sequence length. ReLU introduces nonlinearity; the second convolution combines the first layer's features and has a five-cycle local receptive field. Global adaptive average pooling produces one value per feature map, independent of history length. A linear layer combines the 32 pooled values into a signed scalar. Table~\ref{tab:arch} summarizes the architecture. The use of global pooling keeps the parameter count fixed across all four input lengths but removes explicit temporal location information. Channel counts and kernel size were practical design selections, not the result of exhaustive optimization.
+\begin{table}[t]
+\caption{Final CNN architecture (batch dimension omitted)}\label{tab:arch}\centering
+\begin{tabular}{lcr}\toprule
+Layer & Output shape & Parameters\\\midrule
+Input & $5\times W$ & 0\\
+Conv1d + ReLU & $16\times W$ & 256\\
+Conv1d + ReLU & $32\times W$ & 1568\\
+Adaptive average pooling & $32\times1$ & 0\\
+Flatten & 32 & 0\\
+Linear & 1 & 33\\\midrule
+Total &&1857\\\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Residual prediction and optimization}
+Instead of estimating absolute future SOH directly, the network learns a residual target $d_{b,t}=s_{b,t+H}-s_{b,t}$. The forecast is
+\begin{equation}
+ \hat{s}_{b,t+H}=s_{b,t}+f_\theta(X_{b,t}).
+\end{equation}
+The output is linear so the model can represent signed changes. This is residual forecasting at the output, not a ResNet with internal skip connections. A zero residual recovers the persistence baseline, $\hat{s}^{\mathrm{pers}}_{b,t+H}=s_{b,t}$.
+
+NASA and MIT contain unequal numbers of batteries and windows. For battery $b$ from dataset $D$, let $n_b$ denote its number of training windows and $B_D$ the number of training batteries in that dataset. The weight of each window is $u_b=1/(n_b B_D)$. The corresponding normalized full-data objective is
+\begin{equation}
+ \mathcal L=\frac{\sum_b\sum_t u_b(f_\theta(X_{b,t})-d_{b,t})^2}{\sum_b\sum_t u_b}.
+\end{equation}
+This assigns equal total weight to each training dataset and equal weight to batteries within each source. The recorded configuration uses Adam, learning rate 0.001, shuffled batches of 256, up to 500 epochs, seed 42, and early stopping after 30 epochs without improvement in validation MAE. The best checkpoint is retained. MSE penalizes large errors, while validation MAE provides an interpretable selection metric. Separate models are trained for each window or horizon setting. The implementation rescales training weights by their mean and takes the mean of weighted squared errors within each minibatch. Model selection uses battery-weighted validation MAE on seven MIT cells. All computation in the supplied final scripts is on the CPU, with two PyTorch threads.
+
+\section{Experimental Results}
+\subsection{Datasets and experimental setup}
+The final study uses 74 battery records (Table~\ref{tab:split}). Training and validation are separated by battery, avoiding overlapping windows across these splits. The MIT test partition contains held-out batteries from a training domain; CALCE and XJTU are external domains. MIT and CALCE were inspected during development, so the results should not be interpreted as a completely blind prospective evaluation.
+\begin{table}[t]\caption{Battery-level dataset allocation}\label{tab:split}\centering
+\begin{tabular}{lrrrr}\toprule
+Dataset & Train & Val. & Test & Total\\\midrule
+NASA &4&0&0&4\\
+MIT/Stanford &32&7&7&46\\
+CALCE &0&0&1&1\\
+XJTU &0&0&23&23\\\midrule
+Total &36&7&31&74\\\bottomrule\end{tabular}\end{table}
+
+\textit{NASA:} Four MATLAB records (B0005, B0006, B0007, B0018) from the NASA prognostics repository \cite{nasa} contain 168, 168, 168, and 132 discharge cycles, respectively. They provide relatively short aging histories.
+
+\textit{MIT/Stanford:} The first batch of the Severson dataset \cite{severson} contains 46 processed records in this study. Discharge capacity and discharge portions of current, voltage, and temperature traces are extracted from the HDF5 MATLAB archive. An initial zero-capacity placeholder is removed. Some records require special exclusions or treatment in the original dataset documentation; this study uses its recorded first-batch selection rather than reproducing the original publication's split.
+
+\textit{CALCE:} CX2\_4 \cite{calce} provides one external battery with files labeled 25, 35, 45, and 55$^\circ$C. Capacity is estimated by integrating discharge current over time. Duplicate files, anomalous voltages, incomplete discharges, and inconsistent chronology required cleaning. From 1237 initially extracted records, 1203 were retained in the corrected feature file; the reference capacity was 1.2756315 Ah. File timestamps were used to reconstruct approximate order. Cycle gaps and uncertain chronology remain limitations. The supplied extractor uses the temperature column in the discharge text files; it does not merge separate thermocouple files. Discharge samples use current below $-0.1$ A, at least ten observations and positive duration. The corrected cleaner deduplicates identical six-value discharge summaries, then excludes final voltage above 3.2 V or mean voltage above 4.3 V. Chronology is sorted by file modification time and discharge counter.
+
+\textit{XJTU:} The dataset \cite{wang,xjtu} contains 55 batteries across six protocols. We select eight Batch-1 cells (2C charge/1C discharge) and 15 Batch-2 cells (3C charge/1C discharge), excluding the first differently operated capacity-test cycle. Other batches are not included. MIT and XJTU extraction uses a discharge mask of current below $-0.1$ A and finite voltage, current and temperature. NASA uses the entire recorded discharge operation. The stored arrays contain 636 NASA, 38,765 MIT, 1,203 corrected CALCE and 6,938 XJTU cycle records (47,542 total). MIT histories range from 532 to 1,225 cycles, and XJTU from 130 to 419 cycles.
+
+\subsection{Computing environment and metrics}
+Development used Python and VS Code on a Dell Windows laptop and a university Ubuntu workstation. The project log reports Python 3.14.10, CPU PyTorch 2.15.0, and h5py 3.16.0 on the Windows system, together with NumPy, SciPy, and Matplotlib. Ubuntu interpreter and memory issues motivated separating data extraction from inference. Exact processor, RAM, final-run interpreter and library versions on both machines were not recorded in the available experiment documentation; no GPU or timing benchmark is claimed.
+
+For $N$ eligible forecasts, define $e_i=100(\hat s_i-s_i)$. Errors are reported in percentage points:
+\begin{align}
+ \mathrm{MAE}&=N^{-1}\sum_i |e_i|,\\
+ \mathrm{RMSE}&=\sqrt{N^{-1}\sum_i e_i^2},\\
+ A_5&=100N^{-1}\sum_i \mathbf{1}(|e_i|\leq5).
+\end{align}
+For rolling experiments, metrics are computed per battery and then averaged across batteries (including per-battery RMSE and tolerance rate); early-life metrics are calculated across the single forecasts per battery. The supplied checkpoints and arrays reproduced all eight final evaluation summaries to within $10^{-5}$ in an independent CPU rerun using Python 3.13.5, PyTorch 2.10.0, NumPy 2.3.5, SciPy 1.17.0, h5py 3.15.1 and Matplotlib 3.10.8 on Linux. Full retraining and raw-data extraction were not repeated in this verification. For rolling window comparisons, common forecast origins with at least 100 prior cycles are used. Horizon comparisons use common origins with 100 future cycles available. Early-life window comparisons predict different target cycles, and thus do not isolate window length at a fixed target. The full-history 10-cycle training/validation window counts for $W=25,50,75,100$ are 25,854/5,890, 24,954/5,715, 24,054/5,540 and 23,154/5,365, respectively. Training windows are generated from contiguous NASA/MIT arrays; evaluation explicitly rejects gaps in the required shared history and target interval.
+
+\subsection{Initial prototype and feature ablation}
+The original SOH-only CNN was trained on NASA B0005 using a 25-cycle input and 10-cycle horizon. Of 134 windows, 107 were used for training and 27 for testing. MAE and RMSE were 0.60 and 0.84 pp. Neighboring windows overlapped across the chronological split, so this is a preliminary within-battery result rather than independent validation. On three additional NASA batteries, average MAE was 2.02 pp versus 2.44 pp for persistence. Applied without retraining to 46 MIT records (37,201 predictions), the original model yielded MAE 4.328 pp and bias $-4.322$ pp, compared with persistence MAE 0.241 pp. It beat persistence on none of those records. Fig.~\ref{fig:transfer} illustrates the systematic underprediction on MIT.
+\begin{figure}[t]\centering\includegraphics[width=\columnwidth]{figures/mit_transfer.png}\caption{Original NASA-trained CNN applied to an MIT record (MIT\_45). The prediction underestimates measured SOH.}\label{fig:transfer}\end{figure}
+
+Expanded NASA-only training on three batteries and testing on B0018 yielded MAE 2.174 pp for SOH-only input, versus persistence 2.655 pp. Direct prediction with all five inputs increased MAE to 13.436 pp. This motivated the three-fold NASA feature ablation in Table~\ref{tab:ablation}. Residual prediction reduced all-feature MAE by 82.5\% relative to direct prediction. SOH plus temperature achieved the lowest residual MAE among these folds, closely followed by SOH alone. Adding all five features did not produce the best preliminary result. The final design retained all five to investigate a general multichannel model with combined training; no matched final ablation establishes that all five are necessary.
+\begin{table}[t]\caption{Preliminary NASA feature ablation, three-fold average (pp)}\label{tab:ablation}\centering\small
+\begin{tabular}{lrrrr}\toprule
+&\multicolumn{2}{c}{Direct}&\multicolumn{2}{c}{Residual}\\
+Features & MAE & RMSE & MAE & RMSE\\\midrule
+SOH &3.422&4.814&1.575&1.990\\
+SOH + voltage &7.346&9.160&2.323&2.778\\
+SOH + current &4.690&5.331&3.220&4.028\\
+SOH + temperature &4.263&5.339&1.525&1.991\\
+SOH + cycle &3.505&4.359&4.881&5.382\\
+All five &20.906&22.161&3.650&5.088\\\bottomrule\end{tabular}\end{table}
+
+In a separate NASA-to-MIT residual ablation, the archived results give mean MAEs of 1.777, 6.254 and 27.119 pp for SOH only, SOH plus temperature and all five features, respectively. These results reinforce the risk of dataset-specific feature relationships. The first combined residual training run used 25,854 training windows and 5,890 validation windows and stopped at epoch 112. Validation MAE was 0.142 pp versus persistence 0.236 pp; held-out MIT MAE was 0.133 pp versus 0.183 pp. This earlier model differs from the final full-history models below. Its CALCE MAE was 9.045 pp versus 4.703 pp for persistence.
+
+\subsection{Rolling-window forecasting}
+Table~\ref{tab:rolling} shows final 10-cycle-ahead MAE and RMSE for all four input lengths. The best MIT window was 50 cycles (MAE 0.121 pp), while XJTU favored 100 and CALCE favored 25 among the evaluated CNNs. Only MIT achieved lower rolling MAE than persistence. MIT forecasts were within five points for all window lengths; XJTU ranged from 83.16 to 87.78\%, and CALCE from 13.07 to 47.11\%. Increasing the available history did not consistently improve prediction. One possible explanation is that global average pooling dilutes recent degradation signals with older observations; this hypothesis was not isolated experimentally.
+\begin{table}[t]\caption{Rolling forecasting, $H=10$: MAE / RMSE (pp)}\label{tab:rolling}\centering\small
+\begin{tabular}{rlll}\toprule
+$W$ & MIT & XJTU & CALCE\\\midrule
+25 & .270/.323 &2.586/2.968&7.321/10.466\\
+50 & .121/.150 &2.682/3.143&17.362/21.479\\
+75 & .196/.250 &2.692/3.451&7.742/10.660\\
+100 & .167/.204 &2.218/2.690&8.325/11.561\\\midrule
+Pers. MAE & .201 &1.162&4.937\\\bottomrule\end{tabular}\end{table}
+\begin{figure}[t]\centering\includegraphics[width=\columnwidth]{figures/Rolling_Window.png}\caption{Recorded rolling-window MAE comparison for 10-cycle-ahead forecasting. Dashed lines indicate persistence.}\label{fig:rolling}\end{figure}
+
+\subsection{Early-life forecasting}
+Table~\ref{tab:early} and Fig.~\ref{fig:early} show one forecast per battery using the first $W$ cycles. With $W=25$, seven MIT and 23 XJTU batteries satisfy the five-point tolerance, whereas CALCE fails. Thus 30/31 (96.8\%) of the test batteries meet the target. This is a tolerance success rate for cycle 35, not the fraction of forecasts beating persistence. On XJTU, using unrounded recorded MAEs, the relative reduction is
+\begin{equation}
+ 100\frac{0.569357-0.123548}{0.569357}=78.3\%.
+\end{equation}
+MIT persistence remains more accurate because early-life SOH changes are small. CALCE's large errors show the limits of transferring learned relationships to different protocols. Its favorable 75-cycle result concerns only one battery and a different target cycle, so it is not evidence of a generally optimal window.
+\begin{table}[t]\caption{Early-life forecasting, $H=10$: CNN / persistence MAE (pp)}\label{tab:early}\centering\small
+\begin{tabular}{rlll}\toprule
+$W$ & MIT & XJTU & CALCE\\\midrule
+25 &.106/.016&.124/.569&15.118/4.547\\
+50 &.330/.024&.944/.170&39.700/.809\\
+75 &.208/.036&.819/.335&.218/2.060\\
+100 &.102/.031&.774/.518&5.576/.351\\\bottomrule\end{tabular}\end{table}
+\begin{figure}[t]\centering\includegraphics[width=\columnwidth]{figures/Early_Life.png}\caption{Recorded early-life MAE comparison across input lengths. Each length forecasts a different target cycle.}\label{fig:early}\end{figure}
+
+\subsection{Effect of forecast horizon}
+The input length was fixed at 25 cycles, while separate models predicted 10, 50, 75 and 100 cycles ahead. Table~\ref{tab:horizon} uses the common-origin rolling-horizon experiment; its 10-cycle values differ from Table~\ref{tab:rolling} because the eligible origins differ. MIT CNN MAE increased only from 0.255 to 0.537 pp, while persistence increased from 0.123 to 1.567 pp. At 100 cycles, the CNN reduced MAE by 65.7\%. This supports the hypothesis that learned degradation trends can add value as the zero-change assumption becomes less accurate. External errors, however, increased substantially with horizon.
+\begin{table}[t]\caption{Rolling horizon experiment, $W=25$: CNN / persistence MAE (pp)}\label{tab:horizon}\centering\small
+\begin{tabular}{rlll}\toprule
+$H$ & MIT & XJTU & CALCE\\\midrule
+10 &.255/.123&1.498/.335&7.621/4.256\\
+50 &.370/.667&3.496/1.976&8.967/4.096\\
+75 &.469/1.087&5.634/3.732&18.360/5.802\\
+100 &.537/1.567&9.334/6.550&37.184/6.359\\\bottomrule\end{tabular}\end{table}
+\begin{figure}[t]\centering\includegraphics[width=\columnwidth]{figures/horizon.pdf}\caption{MIT rolling-horizon MAE, redrawn from recorded numerical results.}\label{fig:horizon}\end{figure}
+MIT rolling forecasts remained within five points for all horizons; XJTU declined from 98.79\% to 17.44\%, and CALCE from 38.88\% to 10.70\%. In a separate early-life horizon experiment, none of the average CNN MAEs at 50, 75 or 100 cycles beat persistence on any of the three datasets (Table~\ref{tab:earlyh}). Thus the longer-horizon MIT benefit is specific to rolling forecasts rather than a general early-life forecasting advantage.
+\begin{table}[t]\caption{Early-life longer horizons, $W=25$: CNN / persistence MAE (pp)}\label{tab:earlyh}\centering\small
+\begin{tabular}{rlll}\toprule
+$H$ & MIT & XJTU & CALCE\\\midrule
+50 &1.494/.081&.835/.663&18.375/1.234\\
+75 &.616/.157&2.206/.995&15.431/.027\\
+100 &.444/.232&3.334/2.186&36.426/.832\\\bottomrule\end{tabular}\end{table}
+
+\subsection{Comparison with related research}
+Wei et al. \cite{wei} use stacked LSTMs, multiple health features, Bayesian optimization and transfer learning to estimate current SOH. Their reported MIT Table VI errors, averaged across four cells, are 0.425 pp MAE and 0.543 pp RMSE. Our 50-cycle rolling model reports 0.121 pp MAE and 0.150 pp RMSE. However, the published approach uses target-battery fine-tuning with the first 10\% of target cycles, whereas our evaluation forecasts 10 cycles ahead without target fine-tuning. Different cells, task definitions and splits preclude a direct accuracy ranking. The comparison illustrates a distinct contribution: compact future forecasting without target-specific retraining.
+
+\subsection{Discussion and limitations}
+Residual learning was the clearest experimentally motivated architecture change: anchoring the output to measured SOH reduced the burden of learning absolute capacity levels. Combined training and normalization broadened the learned representation, but their individual effects were not isolated. The XJTU early-life result demonstrates transfer to an external source under a specific forecast condition; the MIT longer-horizon result demonstrates a benefit on held-out batteries from a familiar domain. Neither establishes universal superiority to persistence.
+
+Several mechanisms may explain the failures. The local five-cycle receptive field and global average pooling limit the model's ability to explicitly distinguish recent events from earlier events or represent long-range temporal interactions. The model is statistical rather than physics-constrained and does not know future operating conditions. CALCE temperature changes, incomplete discharges, and reconstructed chronology can alter measured capacity and weaken the relationship between past observations and future SOH. These are plausible mechanisms rather than experimentally established causal explanations. Only one CALCE record was evaluated. The model also requires historical SOH as an input and an accurate last observed SOH as its residual anchor. No uncertainty estimates or embedded battery-management validation were performed.
+
+The relatively generous five-point tolerance can be achieved by simple forecasts when degradation is slow. Recalculation from the included processed arrays shows that persistence met the five-point tolerance on all 31 batteries for the 25-cycle early-life experiment (7/7 MIT, 23/23 XJTU, 1/1 CALCE). Consequently, the CNN did not improve the tolerance success rate, despite reducing XJTU MAE. The 36 training batteries also provide fewer independent degradation histories than the many overlapping windows suggest. The design was not systematically optimized, and external data had been explored before final reporting. A fairer future study would reserve an untouched external test set and compare additional non-neural baselines.
+
+\section{Conclusion}
+A 1D-CNN with 1,857 trainable parameters was developed to forecast changes in lithium-ion battery SOH. The study compared four history lengths, four prediction horizons, and multiple battery datasets. With the first 25 cycles, 30 of 31 test batteries met the five-point tolerance for a 10-cycle-ahead forecast, versus 31 of 31 for persistence. XJTU early-life MAE decreased by 78.3\% relative to persistence, and MIT rolling MAE decreased by 65.7\% at a 100-cycle horizon. However, the CNN did not consistently outperform persistence, especially under unfamiliar operating conditions. Longer windows were not uniformly beneficial. Future work should evaluate histories shorter than 25 cycles, repeat feature ablation under identical final training conditions, test larger or dilated receptive fields and recency-aware pooling, incorporate more diverse operating conditions, and compare against linear extrapolation and other architectures. Estimation uncertainty and the availability of SOH inputs should be addressed before practical deployment.
+\begin{thebibliography}{00}
+\bibitem{gru} ``Battery state of health prediction with gated recurrent neural networks: A data-driven approach for battery management systems,'' IEEE ICECCE, 2024, doi: 10.1109/ICECCE63537.2024.10823552.
+\bibitem{transformer} ``State of health estimation of lithium-ion battery based on Pre-LN Transformer,'' IEEE YAC, 2023, doi: 10.1109/YAC59482.2023.10401622.
+\bibitem{wei} L. Wei, Y. Sun, Q. Diao, H. Xu, X. Tan, and Y. Fan, ``State of health estimation of lithium-ion batteries based on stacked-LSTM transfer learning with Bayesian optimization and multiple features,'' \emph{IEEE Sensors Journal}, vol. 24, no. 22, 2024, doi: 10.1109/JSEN.2024.3472648.
+\bibitem{severson} K. A. Severson et al., ``Data-driven prediction of battery cycle life before capacity degradation,'' \emph{Nature Energy}, vol. 4, pp. 383--391, 2019, doi: 10.1038/s41560-019-0356-8. Data: \url{https://data.matr.io/1/}.
+\bibitem{wang} F. Wang, Z. Zhai, Z. Zhao, Y. Di, and X. Chen, ``Physics-informed neural network for lithium-ion battery degradation stable modeling and prognosis,'' \emph{Nature Communications}, vol. 15, art. 4332, 2024, doi: 10.1038/s41467-024-48779-z.
+\bibitem{nasa} NASA Prognostics Center of Excellence, ``Battery Data Set,'' NASA Ames Research Center. [Online]. Available: \url{https://www.nasa.gov/ames/intelligent-systems/pcoe-2/pcoe-data-set-repository/}.
+\bibitem{calce} Center for Advanced Life Cycle Engineering, University of Maryland, ``Battery Data,'' CX2 battery records. [Online]. Available: \url{https://calce.umd.edu/battery-data}.
+\bibitem{xjtu} F. Wang et al., XJTU battery dataset associated with physics-informed neural network research, Zenodo, 2024. [Online]. Available: \url{https://zenodo.org/records/10963339}.
+\end{thebibliography}
+\end{document}

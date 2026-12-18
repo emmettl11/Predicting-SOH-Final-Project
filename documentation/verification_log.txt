@@ -1,0 +1,53 @@
+RUN test_full_history_windows.py
+MIT | 25 cycles | MAE=0.270 | RMSE=0.323 | Within 5pp=100.00% | Baseline MAE=0.201
+CALCE | 25 cycles | MAE=7.321 | RMSE=10.466 | Within 5pp=45.14% | Baseline MAE=4.937
+MIT | 50 cycles | MAE=0.121 | RMSE=0.150 | Within 5pp=100.00% | Baseline MAE=0.201
+CALCE | 50 cycles | MAE=17.362 | RMSE=21.479 | Within 5pp=13.07% | Baseline MAE=4.937
+MIT | 75 cycles | MAE=0.196 | RMSE=0.250 | Within 5pp=100.00% | Baseline MAE=0.201
+CALCE | 75 cycles | MAE=7.742 | RMSE=10.660 | Within 5pp=47.11% | Baseline MAE=4.937
+MIT | 100 cycles | MAE=0.167 | RMSE=0.204 | Within 5pp=100.00% | Baseline MAE=0.201
+CALCE | 100 cycles | MAE=8.325 | RMSE=11.561 | Within 5pp=38.91% | Baseline MAE=4.937
+RUN test_full_history.py
+['MIT', 25, np.float32(0.10589164), np.float32(0.13290711), np.float64(100.0), np.float32(0.015840802), 7]
+['CALCE', 25, np.float32(15.118431), np.float32(15.118431), np.float64(0.0), np.float32(4.546608), 1]
+['MIT', 50, np.float32(0.330331), np.float32(0.41244075), np.float64(100.0), np.float32(0.023659842), 7]
+['CALCE', 50, np.float32(39.699844), np.float32(39.699844), np.float64(0.0), np.float32(0.80877686), 1]
+['MIT', 75, np.float32(0.20790426), np.float32(0.23212087), np.float64(100.0), np.float32(0.035796028), 7]
+['CALCE', 75, np.float32(0.21806335), np.float32(0.21806335), np.float64(100.0), np.float32(2.060341), 1]
+['MIT', 100, np.float32(0.10192217), np.float32(0.15177058), np.float64(100.0), np.float32(0.031155178), 7]
+['CALCE', 100, np.float32(5.575836), np.float32(5.575836), np.float64(0.0), np.float32(0.3514862), 1]
+RUN test_xjtu.py
+XJTU | 25 cycles | MAE=2.586 | RMSE=2.968 | Within 5pp=85.41% | Baseline MAE=1.162
+XJTU | 50 cycles | MAE=2.682 | RMSE=3.143 | Within 5pp=85.23% | Baseline MAE=1.162
+XJTU | 75 cycles | MAE=2.692 | RMSE=3.451 | Within 5pp=83.16% | Baseline MAE=1.162
+XJTU | 100 cycles | MAE=2.218 | RMSE=2.690 | Within 5pp=87.78% | Baseline MAE=1.162
+RUN test_xjtu_early_life.py
+['XJTU', 25, np.float32(0.123548426), np.float32(0.15727851), np.float64(100.0), np.float32(0.56935716), 23]
+['XJTU', 50, np.float32(0.9435239), np.float32(1.1010665), np.float64(100.0), np.float32(0.1697998), 23]
+['XJTU', 75, np.float32(0.81899595), np.float32(0.86236805), np.float64(100.0), np.float32(0.3349271), 23]
+['XJTU', 100, np.float32(0.7736538), np.float32(0.91793144), np.float64(100.0), np.float32(0.51830757), 23]
+RUN test_rolling_horizons.py
+MIT | 10 cycles | MAE=0.255 | RMSE=0.297 | Within 5pp=100.00% | Baseline MAE=0.123
+XJTU | 10 cycles | MAE=1.498 | RMSE=1.709 | Within 5pp=98.79% | Baseline MAE=0.335
+CALCE | 10 cycles | MAE=7.621 | RMSE=9.617 | Within 5pp=38.88% | Baseline MAE=4.256
+MIT | 50 cycles | MAE=0.370 | RMSE=0.467 | Within 5pp=100.00% | Baseline MAE=0.667
+XJTU | 50 cycles | MAE=3.496 | RMSE=3.682 | Within 5pp=82.19% | Baseline MAE=1.976
+CALCE | 50 cycles | MAE=8.967 | RMSE=11.613 | Within 5pp=35.82% | Baseline MAE=4.096
+MIT | 75 cycles | MAE=0.469 | RMSE=0.584 | Within 5pp=100.00% | Baseline MAE=1.087
+XJTU | 75 cycles | MAE=5.634 | RMSE=5.937 | Within 5pp=44.71% | Baseline MAE=3.732
+CALCE | 75 cycles | MAE=18.360 | RMSE=20.805 | Within 5pp=12.22% | Baseline MAE=5.802
+MIT | 100 cycles | MAE=0.537 | RMSE=0.716 | Within 5pp=100.00% | Baseline MAE=1.567
+XJTU | 100 cycles | MAE=9.334 | RMSE=9.854 | Within 5pp=17.44% | Baseline MAE=6.550
+CALCE | 100 cycles | MAE=37.184 | RMSE=46.667 | Within 5pp=10.70% | Baseline MAE=6.359
+RUN test_horizon50.py
+['MIT', 25, np.float32(1.494339), np.float32(1.5597346), np.float64(100.0), np.float32(0.08116041), 7]
+['XJTU', 25, np.float32(0.8353172), np.float32(1.1255819), np.float64(100.0), np.float32(0.6625439), 23]
+['CALCE', 25, np.float32(18.374672), np.float32(18.374672), np.float64(0.0), np.float32(1.2341919), 1]
+RUN test_horizon75.py
+['MIT', 25, np.float32(0.6163864), np.float32(0.79178315), np.float64(100.0), np.float32(0.15696716), 7]
+['XJTU', 25, np.float32(2.205636), np.float32(2.7757463), np.float64(91.30434782608695), np.float32(0.9948551), 23]
+['CALCE', 25, np.float32(15.431213), np.float32(15.431213), np.float64(0.0), np.float32(0.02659607), 1]
+RUN test_horizon100.py
+['MIT', 25, np.float32(0.4443381), np.float32(0.55008024), np.float64(100.0), np.float32(0.23181589), 7]
+['XJTU', 25, np.float32(3.3341284), np.float32(4.998221), np.float64(82.6086956521739), np.float32(2.1863937), 23]
+['CALCE', 25, np.float32(36.425594), np.float32(36.425594), np.float64(0.0), np.float32(0.8318558), 1]

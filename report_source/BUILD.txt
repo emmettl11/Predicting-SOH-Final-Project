@@ -1,0 +1,1 @@
+Compile with pdflatex paper.tex twice. Standard IEEEtran conference class required. Instructor-specific template was not supplied.
